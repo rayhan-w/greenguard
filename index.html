@@ -141,6 +141,7 @@ footer .in{max-width:1240px;margin:auto} footer b{color:#fff}
         <button data-view="overview" class="on">Overview</button>
         <button data-view="sensors">Live Sensors</button>
         <button data-view="alerts">Fire &amp; Alerts <span class="cnt" id="alertCnt" style="display:none">0</span></button>
+        <button data-view="intrusion">Intrusion Alerts <span class="cnt" id="intCnt" style="display:none">0</span></button>
         <button data-view="change">Change Detection</button>
         <button data-view="wildlife">Wildlife Log</button>
         <button data-view="reports">Incident Reports <span class="cnt" id="repCnt" style="display:none">0</span></button>
@@ -287,6 +288,30 @@ footer .in{max-width:1240px;margin:auto} footer b{color:#fff}
           </div>
         </div>
 
+        <!-- INTRUSION -->
+        <div class="view" id="view-intrusion">
+          <h3>Intrusion Detection — Restricted-Zone Alerts</h3>
+          <p class="small" style="margin-bottom:12px">Camera stations with edge AI watch restricted forest zones and border corridors. When a person, vehicle or boat is detected where no one should be, an alert with location is raised for the Forest Department and the law-enforcement liaison. This panel is a working simulation of that feed — run a detection test to see the full alert workflow.</p>
+          <div class="cards" style="grid-template-columns:repeat(3,1fr)">
+            <div class="kpi bad"><b id="intTotal">0</b><span>Total intrusion events</span></div>
+            <div class="kpi warn"><b id="intNew">0</b><span>New — awaiting dispatch</span></div>
+            <div class="kpi"><b id="intConf">–</b><span>Average detection confidence</span></div>
+          </div>
+          <div class="panel" style="margin-bottom:16px">
+            <h3>Run a Detection Test</h3>
+            <div class="grid3">
+              <div><label>Camera station</label><select id="intStation"></select></div>
+              <div><label>Detected object</label><select id="intType"><option>Human</option><option>Vehicle</option><option>Boat</option><option>Human + Vehicle</option></select></div>
+              <div><label>Zone</label><select id="intZone"><option>Restricted core zone</option><option>Border corridor</option><option>River route</option><option>Forest entry point</option></select></div>
+            </div>
+            <p style="margin-top:14px"><button class="btn" id="btnIntrude">Simulate Detection</button></p>
+            <div class="msg" id="intMsg"></div>
+          </div>
+          <h3>Event Feed</h3>
+          <table><thead><tr><th>Time</th><th>Detection</th><th>Station / Zone</th><th>Conf.</th><th>Status</th><th>Action</th></tr></thead><tbody id="intBody"></tbody></table>
+          <p class="small" id="intEmpty"></p>
+        </div>
+
         <!-- DATA -->
         <div class="view" id="view-data">
           <h3>Data &amp; Export</h3>
@@ -389,6 +414,12 @@ let reports=load("reports",SEED_REP);
 let volunteers=load("volunteers",[]);
 let alerts=load("alerts",[]);
 let repSeq=load("repSeq",1003);
+const SEED_INT=[
+ {time:"03 Dec 2026, 02:14 AM",type:"Human",station:"Sundarbans-2",zone:"Border corridor",conf:94,status:"Cleared"},
+ {time:"02 Dec 2026, 11:47 PM",type:"Boat",station:"Sundarbans-1",zone:"River route",conf:89,status:"Dispatched"},
+ {time:"02 Dec 2026, 06:20 PM",type:"Human + Vehicle",station:"Chittagong-3",zone:"Forest entry point",conf:92,status:"Cleared"}
+];
+let intrusions=load("intrusions",SEED_INT);
 /* stations: 3 per forest */
 let stations=[];
 FORESTS.forEach((f,fi)=>{for(let i=1;i<=3;i++){const b=FOREST_INFO[f].base;
@@ -421,7 +452,7 @@ function renderOverview(){
  $("forestPanel").innerHTML="<p><b>Fire risk now:</b> "+riskBadge(v)+"</p><p><b>Area:</b> "+info.area+"</p><p><b>Key species:</b> "+info.species+"</p><p><b>Main threat:</b> "+info.threat+"</p><p><b>Sensor stations:</b> 3 online</p>";
  const top=alerts.slice(-3).reverse();
  $("miniAlerts").innerHTML=top.length?top.map(a=>'<div class="alert '+(a.level==="HIGH"?"red":"")+'"><b>'+esc(a.title)+"</b><br>"+esc(a.text)+'<br><span class="small">'+a.time+" · "+a.status+"</span></div>").join(""):'<div class="alert green">No alerts yet. Run a risk check in the Fire &amp; Alerts tab.</div>';
- renderRiskCards(); renderAlertList(); renderStations(); renderReports(); renderSightings();
+ renderRiskCards(); renderAlertList(); renderStations(); renderReports(); renderSightings(); renderIntrusions();
 }
 /* ================= SENSORS ================= */
 const senF=$("senForest"),senS=$("senStation");
@@ -459,6 +490,20 @@ function renderAlertList(){const el=$("alertList");if(!alerts.length){el.innerHT
 window.ackAlert=function(i){alerts[i].status=alerts[i].status==="New"?"Acknowledged":"Resolved";save("alerts",alerts);renderOverview();};
 $("btnCheck").onclick=()=>{let made=0;FORESTS.forEach(f=>{const v=forestRisk(f);if(v>=70){pushAlert(f,v,false);made++;}});if(!made)alerts.push({forest:"—",title:"Risk check completed",text:"All forests are currently below the high-risk threshold (70). Highest now: "+Math.max(...FORESTS.map(forestRisk))+".",time:new Date().toLocaleString(),status:"Resolved",level:"LOW",auto:false,ts:Date.now()});save("alerts",alerts);renderOverview();};
 $("btnClearResolved").onclick=()=>{alerts=alerts.filter(a=>a.status!=="Resolved");save("alerts",alerts);renderOverview();};
+/* ================= INTRUSION ================= */
+function renderIntrusions(){const el=$("intBody");if(!el)return;
+ const nw=intrusions.filter(x=>x.status==="New").length;
+ $("intTotal").textContent=intrusions.length; $("intNew").textContent=nw;
+ $("intConf").textContent=intrusions.length?Math.round(intrusions.reduce((a,x)=>a+x.conf,0)/intrusions.length)+"%":"\u2013";
+ $("intCnt").style.display=nw?"inline-block":"none"; $("intCnt").textContent=nw;
+ el.innerHTML=intrusions.map((x,i)=>"<tr><td>"+x.time+"</td><td><b>"+esc(x.type)+"</b></td><td>"+x.station+"<br><span class='small'>"+x.zone+"</span></td><td>"+x.conf+"%</td><td><span class='badge "+(x.status==="New"?"high":x.status==="Dispatched"?"mod":"low")+"'>"+x.status+"</span></td><td>"+(x.status==="New"?'<button class="btn small" onclick="intStep('+i+')">Dispatch team</button>':x.status==="Dispatched"?'<button class="btn small" onclick="intStep('+i+')">Mark cleared</button>':"\u2014")+"</td></tr>").join("");
+ $("intEmpty").textContent=intrusions.length?"":"No intrusion events yet — run a detection test above.";}
+window.intStep=function(i){intrusions[i].status=intrusions[i].status==="New"?"Dispatched":"Cleared";save("intrusions",intrusions);renderIntrusions();};
+$("btnIntrude").onclick=()=>{const st=$("intStation").value;const conf=82+Math.floor(Math.random()*17);
+ intrusions.unshift({time:new Date().toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}),type:$("intType").value,station:st,zone:$("intZone").value,conf:conf,status:"New"});
+ save("intrusions",intrusions);renderIntrusions();
+ const m=$("intMsg");m.className="msg err";m.textContent="INTRUSION ALERT: "+$("intType").value+" detected at "+st+" ("+$("intZone").value+") — confidence "+conf+"%. Alert sent to the duty officer. See the event feed below.";};
+
 /* ================= CHANGE DETECTION ================= */
 const cmpRange=$("cmpRange"),cmpTop=$("cmpTop");
 function setCmp(){cmpTop.style.clipPath="inset(0 "+(100-cmpRange.value)+"% 0 0)";}
@@ -523,14 +568,15 @@ window.exportCSV=function(kind){let rows=[];
  if(kind==="volunteers")rows=[["Name","Phone","Area"],...volunteers.map(v=>[v.name,v.phone,v.area])];
  const csv=rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(",")).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="greenguard-"+kind+".csv";a.click();URL.revokeObjectURL(a.href);};
-$("btnReset").onclick=()=>{["sightings","reports","volunteers","alerts","repSeq"].forEach(k=>localStorage.removeItem("gg2_"+k));
- sightings=JSON.parse(JSON.stringify(SEED_SIGHT));reports=JSON.parse(JSON.stringify(SEED_REP));volunteers=[];alerts=[];repSeq=1003;
+$("btnReset").onclick=()=>{["sightings","reports","volunteers","alerts","repSeq","intrusions"].forEach(k=>localStorage.removeItem("gg2_"+k));
+ sightings=JSON.parse(JSON.stringify(SEED_SIGHT));reports=JSON.parse(JSON.stringify(SEED_REP));volunteers=[];alerts=[];repSeq=1003;intrusions=JSON.parse(JSON.stringify(SEED_INT));
  const m=$("resetMsg");m.className="msg ok";m.textContent="Demo data restored.";renderOverview();volCount();};
 /* ================= INIT ================= */
 function clock(){$("clock").textContent=new Date().toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});}
 setInterval(clock,1000);clock();
 $("spDate").value=new Date().toISOString().slice(0,10);
 $("lastUpd").textContent=new Date().toLocaleTimeString();
+stations.forEach(st=>{const o=document.createElement("option");o.textContent=st.id;o.value=st.id;$("intStation").appendChild(o);});
 fillStations(); renderOverview(); volCount();
 setInterval(tick,4000);
 </script>
